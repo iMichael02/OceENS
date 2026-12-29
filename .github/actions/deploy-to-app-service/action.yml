@@ -31,9 +31,30 @@ inputs:
     description: DEFAULT_PROVIDER_BASE_URL, the LLM's URL.
     required: true
 
+outputs:
+  url:
+    description: The app's URL, on the hostname Azure gave it.
+    value: ${{ steps.app.outputs.url }}
+
 runs:
   using: composite
   steps:
+    # Asked of Azure, never built from the app's name: App Service may add a
+    # random suffix and the region to it (<app>-<suffix>.<region>-01.azurewebsites.net).
+    - name: Find the app's URL
+      id: app
+      shell: bash
+      env:
+        RESOURCE_GROUP: ${{ inputs.resource-group }}
+        APP_NAME: ${{ inputs.app-name }}
+      run: |
+        host=$(az webapp show --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" --query defaultHostName --output tsv)
+        if [ -z "$host" ]; then
+          echo "Azure gave no hostname for $APP_NAME" >&2
+          exit 1
+        fi
+        echo "url=https://$host" >> "$GITHUB_OUTPUT"
+
     # Written at every deploy, so that the GitHub Environment stays the one
     # place a setting is changed. --output none: the command would otherwise
     # print every setting back, secrets included.
@@ -103,10 +124,10 @@ runs:
     - name: Wait until the new image answers
       shell: bash
       env:
-        APP_NAME: ${{ inputs.app-name }}
+        APP_URL: ${{ steps.app.outputs.url }}
         IMAGE: ${{ inputs.image }}
       run: |
-        url="https://$APP_NAME.azurewebsites.net/dev/login"
+        url="$APP_URL/dev/login"
         revision="${IMAGE##*:}"
         limit=700
         start=$(date +%s)

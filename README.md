@@ -714,7 +714,7 @@ duplicates are refused.
 ## Deploying on Azure App Service
 
 `.github/workflows/architecture.yml` deploys the default branch to an App Service app, `staging`,
-on one B1 plan in France Central, always on. It signs in through the [dev sign-in](#dev-sign-in),
+on one B1 plan in Belgium Central, always on. It signs in through the [dev sign-in](#dev-sign-in),
 with its own `DEV_LOGIN_KEY` and its own `SECRET_KEY`: that is the one exception to the
 [deployment checklist](#deployment-checklist)'s `AUTH_MODE` line.
 
