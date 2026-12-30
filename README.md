@@ -713,9 +713,9 @@ duplicates are refused.
 
 ## Deploying on Azure App Service
 
-`.github/workflows/architecture.yml` deploys the default branch to an App Service app, `staging`,
-on one B1 plan in Belgium Central, always on. It signs in through the [dev sign-in](#dev-sign-in),
-with its own `DEV_LOGIN_KEY` and its own `SECRET_KEY`: that is the one exception to the
+`.github/workflows/architecture.yml` deploys the default branch to two App Service apps, staging and
+production, on one B1 plan in Belgium Central, always on. Both sign in through the
+[dev sign-in](#dev-sign-in), each with its own `DEV_LOGIN_KEY` and `SECRET_KEY`: that is the one exception to the
 [deployment checklist](#deployment-checklist)'s `AUTH_MODE` line.
 
 - **Staging, on green.** A push to the default branch whose `architecture` and `test` jobs
@@ -724,11 +724,16 @@ with its own `DEV_LOGIN_KEY` and its own `SECRET_KEY`: that is the one exception
   then deployed to staging. The image holds its commit as `REVISION`, which the application sends
   back in the `X-Revision` header of every response. The deploy passes only once `/dev/login`
   answers `200` with that commit, so a previous container that is still answering does not count.
+- **Production, by promotion.** Someone starts the workflow by hand on the default branch
+  (Actions → Architecture → Run workflow). It takes the newest push run whose deploy to staging
+  passed, logs each run it skips, and deploys that run's image to production. It builds nothing.
+  If staging's last deploy failed, the image of the last one that passed is promoted; if none
+  passed, the promotion fails and production is left as it was.
 - **Both processes.** The old launcher, `launch.sh`, started `oceens` (the web server) and
   `oceens-summaries` (the summaries daemon). The image starts `oceens` alone, which starts the
   daemon itself because the deploy sets `RUN_SUMMARIES_DAEMON=1`.
 
-The GitHub Environment `staging` holds the settings, never a committed file: the variables
+The GitHub Environments `staging` and `production` each hold their own settings, never a committed file: the variables
 `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP` and
 `AZURE_WEBAPP_NAME`, and the secrets `SECRET_KEY`, `DEV_LOGIN_KEY` and `MISTRAL_API_KEY`. Every
 deploy writes them to the app (`.github/actions/deploy-to-app-service`), with `--output none` so
