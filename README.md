@@ -723,7 +723,8 @@ production, on one B1 plan in Belgium Central, always on. Both sign in through t
   (`ghcr.io/<owner>/oceens:<commit>`, public so that App Service pulls it without credentials),
   then deployed to staging. The image holds its commit as `REVISION`, which the application sends
   back in the `X-Revision` header of every response. The deploy passes only once `/dev/login`
-  answers `200` with that commit, so a previous container that is still answering does not count.
+  answers `200` with that commit, so a previous container that is still answering does not count,
+  and only if that page links no stylesheet or script in `http://`, which browsers would block.
 - **Production, by promotion.** Someone starts the workflow by hand on the default branch
   (Actions → Architecture → Run workflow). It takes the newest push run whose deploy to staging
   passed, logs each run it skips, and deploys that run's image to production. It builds nothing.
@@ -737,8 +738,10 @@ The GitHub Environments `staging` and `production` each hold their own settings,
 `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP` and
 `AZURE_WEBAPP_NAME`, and the secrets `SECRET_KEY`, `DEV_LOGIN_KEY` and `MISTRAL_API_KEY`. Every
 deploy writes them to the app (`.github/actions/deploy-to-app-service`), with `--output none` so
-that no value reaches the log, along with `AUTH_MODE=dev`, `RUN_SUMMARIES_DAEMON=1` and the
-`DEFAULT_PROVIDER_*` settings that point the LLM at Mistral. The workflow logs in to Azure through
+that no value reaches the log, along with `AUTH_MODE=dev`, `RUN_SUMMARIES_DAEMON=1`, the
+`DEFAULT_PROVIDER_*` settings that point the LLM at Mistral, and `FORWARDED_ALLOW_IPS=*`, which lets
+uvicorn trust App Service's `X-Forwarded-Proto` header: without it, the pages link their stylesheets
+in `http://`. The workflow logs in to Azure through
 OpenID Connect, as its GitHub Environment, and stores no Azure password.
 
 ### Known limits
