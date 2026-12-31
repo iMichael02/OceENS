@@ -64,6 +64,11 @@ runs:
     #   container's own disk. App Service's lasting storage, /home, is a network
     #   share on which SQLite cannot take its locks, and the summaries daemon is
     #   a second process writing the same file.
+    # - FORWARDED_ALLOW_IPS=*: App Service ends HTTPS and passes requests on in
+    #   plain HTTP, with X-Forwarded-Proto. uvicorn trusts that header from
+    #   127.0.0.1 only unless told otherwise, and url_for then writes http://
+    #   links, which browsers block on an https page. Every address is trusted
+    #   because the container is reached through App Service alone.
     # - AUTH_MODE=dev: a fork signs in through the dev sign-in, guarded by the
     #   environment's own DEV_LOGIN_KEY; its cookie is signed by its own SECRET_KEY.
     # - RUN_SUMMARIES_DAEMON=1: the old launcher (launch.sh) started two
@@ -86,6 +91,7 @@ runs:
           --settings \
             WEBSITES_PORT=8000 \
             WEBSITES_ENABLE_APP_SERVICE_STORAGE=false \
+            'FORWARDED_ALLOW_IPS=*' \
             AUTH_MODE=dev \
             RUN_SUMMARIES_DAEMON=1 \
             DEFAULT_PROVIDER_API_TYPE=openai \
@@ -147,3 +153,24 @@ runs:
           fi
           sleep 15
         done
+
+    # A 200 does not say the page can be displayed: a browser blocks a
+    # stylesheet or a script linked in http:// from an https page.
+    - name: Check that the page links its stylesheets in https
+      shell: bash
+      env:
+        APP_URL: ${{ steps.app.outputs.url }}
+      run: |
+        url="$APP_URL/dev/login"
+        page=$(curl -sS --fail --max-time 30 "$url")
+        tags=$(grep -oE '<(link|script)[^>]*>' <<< "$page" || true)
+        if ! grep -q 'stylesheet' <<< "$tags"; then
+          echo "$url links no stylesheet: is it still the sign-in page?" >&2
+          exit 1
+        fi
+        if insecure=$(grep -E '(href|src)="http://' <<< "$tags"); then
+          echo "$url links these files in http://, which browsers block:" >&2
+          echo "$insecure" >&2
+          exit 1
+        fi
+        echo "$url links no stylesheet or script in http://"
