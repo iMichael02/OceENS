@@ -94,6 +94,8 @@ jobs:
           dev-login-key: ${{ secrets.DEV_LOGIN_KEY }}
           mistral-api-key: ${{ secrets.MISTRAL_API_KEY }}
           provider-base-url: https://api.mistral.ai/v1
+          posthog-project-token: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
+          posthog-environment: staging
 
   # The promotion, first half: choose the image. It reads this workflow's runs,
   # not the staging app: a deploy sets the image before it waits for the answer,
@@ -172,3 +174,5 @@ jobs:
           dev-login-key: ${{ secrets.DEV_LOGIN_KEY }}
           mistral-api-key: ${{ secrets.MISTRAL_API_KEY }}
           provider-base-url: https://api.mistral.ai/v1
+          posthog-project-token: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
+          posthog-environment: production

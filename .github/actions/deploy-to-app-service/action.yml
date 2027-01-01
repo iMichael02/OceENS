@@ -30,6 +30,12 @@ inputs:
   provider-base-url:
     description: DEFAULT_PROVIDER_BASE_URL, the LLM's URL.
     required: true
+  posthog-project-token:
+    description: The PostHog project's token, POSTHOG_PROJECT_TOKEN.
+    required: true
+  posthog-environment:
+    description: POSTHOG_ENVIRONMENT, the name errors and logs are reported under.
+    required: true
 
 outputs:
   url:
@@ -76,6 +82,8 @@ runs:
     #   alone, which starts the daemon itself when this is set.
     # - DEFAULT_PROVIDER_*: Mistral answers as OpenAI's API does. The key's
     #   NAME is set, never its value. The seed keeps the row's name.
+    # - POSTHOG_*: all three or none. With an empty token, the app refuses to
+    #   start and names it, so the deploy fails instead of running blind.
     - name: Write this environment's settings
       shell: bash
       env:
@@ -85,6 +93,8 @@ runs:
         DEV_LOGIN_KEY: ${{ inputs.dev-login-key }}
         MISTRAL_API_KEY: ${{ inputs.mistral-api-key }}
         DEFAULT_PROVIDER_BASE_URL: ${{ inputs.provider-base-url }}
+        POSTHOG_PROJECT_TOKEN: ${{ inputs.posthog-project-token }}
+        POSTHOG_ENVIRONMENT: ${{ inputs.posthog-environment }}
       run: |
         az webapp config appsettings set \
           --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" --output none \
@@ -100,7 +110,10 @@ runs:
             DEFAULT_PROVIDER_KEY_ENV=MISTRAL_API_KEY \
             "SECRET_KEY=$SECRET_KEY" \
             "DEV_LOGIN_KEY=$DEV_LOGIN_KEY" \
-            "MISTRAL_API_KEY=$MISTRAL_API_KEY"
+            "MISTRAL_API_KEY=$MISTRAL_API_KEY" \
+            POSTHOG_HOST=https://eu.i.posthog.com \
+            "POSTHOG_PROJECT_TOKEN=$POSTHOG_PROJECT_TOKEN" \
+            "POSTHOG_ENVIRONMENT=$POSTHOG_ENVIRONMENT"
 
     # The image is public on GHCR, so the app pulls it without credentials.
     - name: Run the image
