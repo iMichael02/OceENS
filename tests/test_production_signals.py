@@ -216,6 +216,43 @@ def test_each_log_line_arrives_once_under_uvicorns_own_configuration(switched_on
     assert set(switched_on.authorizations) == {"Bearer phc_test"}
 
 
+def test_logs_still_arrive_after_the_network_drops_an_idle_connection(
+    switched_on, monkeypatch
+):
+    """Un réseau peut oublier une connexion inactive sans prévenir personne.
+
+    Le faux serveur fait de même : il répond une fois, puis se tait sur toute
+    connexion gardée ouverte. La ligne suivante y serait perdue.
+    """
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_LOGS_TIMEOUT", "2")
+    handler = switched_on.server.RequestHandlerClass
+    answer = handler.do_POST
+    test_over = threading.Event()
+
+    def answer_once_per_connection(self):
+        answer(self)
+        if not self.close_connection:
+            test_over.wait(20)
+            self.close_connection = True
+
+    monkeypatch.setattr(handler, "protocol_version", "HTTP/1.1")
+    monkeypatch.setattr(handler, "do_POST", answer_once_per_connection)
+
+    def lines():
+        return [line for line, _ in switched_on.logs]
+
+    production_signals.start("oceens")
+    try:
+        for line in ("before the quiet period", "after the quiet period"):
+            logging.getLogger("a.library").info(line)
+            deadline = time.monotonic() + 5
+            while line not in lines() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert line in lines()
+    finally:
+        test_over.set()
+
+
 def test_the_daemon_reports_as_itself_with_the_survey(switched_on, monkeypatch):
     row = Summary(summary_id=1, survey_id=42, http_status=0)
 
