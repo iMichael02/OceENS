@@ -19,3 +19,7 @@ dotenv.load_dotenv = lambda *args, **kwargs: False
 
 os.environ["LOCAL_DATABASE_DIR"] = tempfile.mkdtemp(prefix="oceens-tests-")
 os.environ["AUTH_MODE"] = "dev"
+
+# Les tests démarrent éteints : aucun signal ne part vers un vrai projet PostHog.
+for name in ("POSTHOG_PROJECT_TOKEN", "POSTHOG_HOST", "POSTHOG_ENVIRONMENT"):
+    os.environ.pop(name, None)

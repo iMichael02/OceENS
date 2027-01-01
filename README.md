@@ -273,6 +273,7 @@ variable the code reads, with its default.
 | `DEFAULT_PROVIDER_MODEL` | no (default `gemma4:26b`) | Model the default provider uses. |
 | `DEFAULT_PROVIDER_KEY_ENV` | no (default `LLM_API_KEY`) | Name of the variable holding the default provider's key, not the key itself. Must start with `LLM_` or end with `_API_KEY`. |
 | `RUN_SUMMARIES_DAEMON` | no | `1`/`true`/`yes`/`on` starts the summaries daemon alongside Uvicorn. Set it whenever the application is the only process that runs, as with the image or Docker Compose: otherwise requested summaries stay pending, with no error to say so. Leave it unset where something else starts `oceens-summaries`, as `launch.sh` does, or two daemons run. |
+| `POSTHOG_PROJECT_TOKEN`, `POSTHOG_HOST`, `POSTHOG_ENVIRONMENT` | no, but all three or none | [Production signals](#production-signals). With only some set, the application and the daemon refuse to start and name the missing one. |
 
 `SECRET_KEY` signs the session cookies: anyone who knows it can forge an admin session. It
 is **required unless `AUTH_MODE=dev`**: when missing or empty, the application logs a
@@ -736,13 +737,27 @@ production, on one B1 plan in Belgium Central, always on. Both sign in through t
 
 The GitHub Environments `staging` and `production` each hold their own settings, never a committed file: the variables
 `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP` and
-`AZURE_WEBAPP_NAME`, and the secrets `SECRET_KEY`, `DEV_LOGIN_KEY` and `MISTRAL_API_KEY`. Every
+`AZURE_WEBAPP_NAME`, and the secrets `SECRET_KEY`, `DEV_LOGIN_KEY`, `MISTRAL_API_KEY` and
+`POSTHOG_PROJECT_TOKEN`. Every
 deploy writes them to the app (`.github/actions/deploy-to-app-service`), with `--output none` so
 that no value reaches the log, along with `AUTH_MODE=dev`, `RUN_SUMMARIES_DAEMON=1`, the
 `DEFAULT_PROVIDER_*` settings that point the LLM at Mistral, and `FORWARDED_ALLOW_IPS=*`, which lets
 uvicorn trust App Service's `X-Forwarded-Proto` header: without it, the pages link their stylesheets
 in `http://`. The workflow logs in to Azure through
 OpenID Connect, as its GitHub Environment, and stores no Azure password.
+
+### Production signals
+
+With the three `POSTHOG_*` settings, the web server and the summaries daemon send their errors and
+logs to PostHog, tagged with the environment. `oceens.production_signals` holds all of it.
+
+- **Uncaught exceptions** are reported with the signed-in user's email. A signed-out request gets
+  no identity.
+- **Caught exceptions**, which the code answers for itself, reach PostHog only where the code calls
+  `production_signals.report_caught_exception(exception)` before it answers.
+- **The daemon** reports as `oceens-summaries`, with the `survey_id` it was working on: its errors
+  are counted in surveys, not in users.
+- **Logs** carry `service.name`, `oceens` or `oceens-summaries`. uvicorn's access log is not sent.
 
 ### Known limits
 

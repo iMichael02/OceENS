@@ -18,6 +18,7 @@ fichier ne connaît ni URL, ni format de payload, ni fournisseur particulier.
 service externe.
 """
 
+import atexit
 import json
 import logging
 import signal
@@ -29,6 +30,7 @@ from markdown_it import MarkdownIt
 from requests.exceptions import RequestException
 from sqlmodel import Session, select
 
+from oceens import production_signals
 from oceens.core.database import engine
 from oceens.models import Answer, LLMProvider, Prompt, Submission, Summary
 from oceens.services.llm_client import (
@@ -54,6 +56,10 @@ REQUEST_TIMEOUT_SECONDS = 120
 # multi-fournisseur (`Prompt.provider_id` à NULL).
 DEFAULT_PROVIDER_NAME = "Ollama EPF"
 
+# Identité des erreurs du daemon chez PostHog : il ne travaille pour aucun
+# utilisateur connecté, ses erreurs se comptent en sondages.
+SIGNALS_IDENTITY = "oceens-summaries"
+
 # Codes réécrits dans `Summary.http_status` pour les échecs qui ne viennent pas
 # d'une réponse HTTP du fournisseur.
 STATUS_MODEL_NOT_FOUND = 404
@@ -62,12 +68,13 @@ STATUS_CONFIG_ERROR = 500
 
 
 def signal_handler(signal_number, frame):
-    """Arrête proprement le daemon sur Ctrl+C (SIGINT)."""
+    """Arrête proprement le daemon : Ctrl+C (SIGINT), ou l'application (SIGTERM)."""
     logger.info("Arrêt du daemon de synthèses.")
     sys.exit(0)
 
 
 signal.signal(signal.SIGINT, signal_handler)
+signal.signal(signal.SIGTERM, signal_handler)
 
 
 def get_provider(session, prompt_row):
@@ -302,6 +309,10 @@ def main():
         level=logging.INFO,
         format="%(levelname)s:     %(message)s",
     )
+    production_signals.start(SIGNALS_IDENTITY)
+    # `main()` ne se termine jamais d'elle-même : les derniers envois partent à la
+    # sortie du processus, quelle qu'en soit la cause.
+    atexit.register(production_signals.stop)
 
     md = MarkdownIt()  # convertisseur markdown → HTML pour le rendu final
     http_session = build_cache_session("cache_llm.db")
@@ -312,16 +323,25 @@ def main():
 
     logger.info("Daemon de synthèses démarré.")
 
-    while True:
-        with Session(engine) as session:
-            summary_row = session.exec(
-                select(Summary).where(Summary.http_status == 0)
-            ).first()
+    with production_signals.context(SIGNALS_IDENTITY):
+        while True:
+            process_next_summary(http_session, md, checked_models)
 
-            if not summary_row:
-                time.sleep(POLL_INTERVAL_SECONDS)
-                continue
 
+def process_next_summary(http_session, md, checked_models):
+    """Traite une ligne en attente, ou patiente s'il n'y en a pas."""
+    with Session(engine) as session:
+        summary_row = session.exec(
+            select(Summary).where(Summary.http_status == 0)
+        ).first()
+
+        if not summary_row:
+            time.sleep(POLL_INTERVAL_SECONDS)
+            return
+
+        # Autour du `try`, et non dedans : une erreur attrapée ici reste traitée
+        # comme avant, et ce qui la signalerait dirait de quel sondage il s'agit.
+        with production_signals.context(survey_id=summary_row.survey_id):
             try:
                 process_summary(session, summary_row, http_session, md, checked_models)
             except Exception:
