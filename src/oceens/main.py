@@ -149,7 +149,8 @@ async def lifespan(app: FastAPI):
         daemon_process.terminate()  # SIGTERM : le daemon quitte sa boucle
         try:
             daemon_process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as error:
+            production_signals.report_caught_exception(error)
             daemon_process.kill()  # forcer si toujours vivant après 10s
 
     logger.info("Fermeture de la connexion...")

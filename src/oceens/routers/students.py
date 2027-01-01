@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlmodel import delete, func, select, Session
+from oceens import production_signals
 from oceens.core.database import SessionDep
 from oceens.models import Respondent, Survey, User
 from oceens.core.security import can_manage_survey, require_roles
@@ -140,7 +141,8 @@ def add_survey_students(
             added_count += 1
 
         session.commit()
-    except Exception:
+    except Exception as error:
+        production_signals.report_caught_exception(error)
         session.rollback()
         return JSONResponse(
             content={"error": "Impossible d'ajouter les étudiants au sondage."},
@@ -197,6 +199,7 @@ def remove_survey_student(
         session.delete(respondent)
         session.commit()
     except Exception as e:
+        production_signals.report_caught_exception(e)
         session.rollback()
         return JSONResponse(
             content={"error": "Impossible de retirer cet étudiant du sondage. ({e})"},
