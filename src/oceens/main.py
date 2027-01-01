@@ -210,9 +210,6 @@ def create_app():
 
     # Routeur d'authentification (login/logout/callback Azure Entra ID)
     app.include_router(auth_router)
-    @app.get("/__private_endpoint")
-    def trigger_exception():
-        raise RuntimeError("Those afraid to die will never truely live.")
 
     # Fichiers statiques (les templates Jinja sont montés dans dependencies.py)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
