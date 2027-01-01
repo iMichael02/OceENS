@@ -27,7 +27,13 @@ from sqlmodel import Session, select
 from starlette.middleware.sessions import SessionMiddleware
 import uvicorn
 
-from oceens.core.auth import AUTH_MODE, SECRET_KEY, router as auth_router
+from oceens import production_signals
+from oceens.core.auth import (
+    AUTH_MODE,
+    SECRET_KEY,
+    get_current_user,
+    router as auth_router,
+)
 from oceens.core.database import create_db_and_tables, engine
 from oceens.core.dependencies import logger
 from oceens.core.seed import DEFAULT_PROVIDER_NAME, seed_all_if_necessary
@@ -124,6 +130,9 @@ async def lifespan(app: FastAPI):
     du daemon de synthèses en parallèle (si RUN_SUMMARIES_DAEMON est activé).
     Après le `yield` (à l'arrêt) : arrêt du daemon puis journalisation.
     """
+    # Avant tout le reste : des réglages PostHog incomplets arrêtent le démarrage.
+    production_signals.start("oceens")
+
     logger.info("Initialisation de la base de données...")
     create_db_and_tables()
     seed_all_if_necessary()
@@ -140,10 +149,12 @@ async def lifespan(app: FastAPI):
         daemon_process.terminate()  # SIGTERM : le daemon quitte sa boucle
         try:
             daemon_process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as error:
+            production_signals.report_caught_exception(error)
             daemon_process.kill()  # forcer si toujours vivant après 10s
 
     logger.info("Fermeture de la connexion...")
+    production_signals.stop()
 
 
 # Le commit dont l'image a été construite (Dockerfile, `ARG REVISION`).
@@ -160,6 +171,15 @@ def create_app():
         description="Système de gestion et de connexion pour étudiants, professeurs et admins",
         lifespan=lifespan,
     )
+
+    # Défini avant l'ajout de SessionMiddleware, donc exécuté à l'intérieur : la
+    # session est déjà lue quand on y cherche l'utilisateur.
+    @app.middleware("http")
+    async def identify_signals(request: Request, call_next):
+        """Signale toute exception non attrapée, avec l'email de l'utilisateur."""
+        user = get_current_user(request) or {}
+        with production_signals.context(user.get("email")):
+            return await call_next(request)
 
     # SessionMiddleware (authentification)
     app.add_middleware(
