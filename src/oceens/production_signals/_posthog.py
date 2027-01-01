@@ -53,7 +53,10 @@ def start(service_name):
         BatchLogRecordProcessor(
             OTLPLogExporter(
                 endpoint=f"{host}/i/v1/logs",
-                headers={"Authorization": f"Bearer {token}"},
+                # Une connexion par envoi. Gardée ouverte, elle peut être oubliée par le
+                # réseau après quelques minutes sans trafic : sur le staging, l'envoi
+                # suivant attendait 10 s une réponse, puis ses logs étaient perdus.
+                headers={"Authorization": f"Bearer {token}", "Connection": "close"},
             )
         )
     )
