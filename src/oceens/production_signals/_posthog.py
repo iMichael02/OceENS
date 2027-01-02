@@ -2,11 +2,12 @@
 
 import logging
 import os
+import re
 from contextlib import contextmanager
 
 import posthog
 from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler, LogRecordProcessor
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.resources import Resource
 from posthog import Posthog
@@ -18,9 +19,39 @@ _SETTINGS = ("POSTHOG_PROJECT_TOKEN", "POSTHOG_HOST", "POSTHOG_ENVIRONMENT")
 # propage les siennes, et `uvicorn.access` n'est pas un logger du code.
 _CODE_LOGGERS = ("uvicorn",)
 
+# L'URL du LLM de production porte un jeton, `…/oceens/<jeton>/v1`, et les erreurs
+# de `requests` citent ce chemin.
+_LLM_URL_TOKEN = re.compile(r"(/oceens/)[^/\s]+(?=/v1)")
+
 _client = None
 _log_provider = None
 _log_handler = None
+
+
+def _without_token(value):
+    """La même valeur, jeton de l'URL du LLM masqué, à toute profondeur."""
+    if isinstance(value, str):
+        return _LLM_URL_TOKEN.sub(r"\1***", value)
+    if isinstance(value, dict):
+        return {key: _without_token(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_without_token(item) for item in value]
+    return value
+
+
+class _HideToken(LogRecordProcessor):
+    """Masque le jeton dans chaque log, avant le processeur qui l'envoie."""
+
+    def on_emit(self, log_record):
+        record = log_record.log_record
+        record.body = _without_token(record.body)
+        record.attributes = _without_token(dict(record.attributes or {}))
+
+    def shutdown(self):
+        pass
+
+    def force_flush(self, timeout_millis=30000):
+        return True
 
 
 def start(service_name):
@@ -42,6 +73,7 @@ def start(service_name):
         host=host,
         enable_exception_autocapture=True,
         super_properties={"environment": environment},
+        before_send=_without_token,
     )
 
     _log_provider = LoggerProvider(
@@ -49,6 +81,7 @@ def start(service_name):
             {"service.name": service_name, "deployment.environment": environment}
         )
     )
+    _log_provider.add_log_record_processor(_HideToken())
     _log_provider.add_log_record_processor(
         BatchLogRecordProcessor(
             OTLPLogExporter(

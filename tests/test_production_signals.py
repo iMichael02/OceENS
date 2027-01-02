@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -37,12 +38,14 @@ class FakePostHog:
     def __init__(self):
         fake = self
         self.events, self.logs, self.authorizations = [], [], []
+        self.bodies = []  # tout ce qui est arrivé, décompressé mais non décodé
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 if self.headers.get("Content-Encoding") == "gzip":
                     body = gzip.decompress(body)
+                fake.bodies.append(body)
                 if self.path == "/i/v1/logs":
                     fake.authorizations.append(self.headers["Authorization"])
                     fake._read_logs(body)
@@ -214,6 +217,32 @@ def test_each_log_line_arrives_once_under_uvicorns_own_configuration(switched_on
     assert resource["service.name"] == "oceens"
     assert resource["deployment.environment"] == "staging"
     assert set(switched_on.authorizations) == {"Bearer phc_test"}
+
+
+def test_the_token_of_the_llm_url_never_reaches_posthog(switched_on):
+    """L'URL du LLM de production porte un jeton, et `requests` la cite.
+
+    Une vraie erreur de connexion : son message contient le chemin de l'URL.
+    """
+    # Tiré au hasard : PostHog reçoit aussi les lignes de code autour de l'erreur.
+    token = uuid.uuid4().hex
+    base_url = f"http://127.0.0.1:1/oceens/{token}/v1"
+    production_signals.start("oceens")
+    try:
+        requests.get(f"{base_url}/models", timeout=2)
+    except requests.ConnectionError as error:
+        assert token in str(error)
+        production_signals.report_caught_exception(error)
+        logging.getLogger("a.library").exception("LLM injoignable : %s", error)
+    logging.getLogger("a.library").info("URL : %s", base_url)
+    production_signals.stop()
+
+    assert switched_on.exceptions
+    assert any("/oceens/***/v1/models" in line for line, _ in switched_on.logs)
+    assert "URL : http://127.0.0.1:1/oceens/***/v1" in [
+        line for line, _ in switched_on.logs
+    ]
+    assert not any(token.encode() in body for body in switched_on.bodies)
 
 
 def test_logs_still_arrive_after_the_network_drops_an_idle_connection(
