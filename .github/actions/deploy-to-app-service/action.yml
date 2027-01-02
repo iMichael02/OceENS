@@ -45,6 +45,18 @@ outputs:
 runs:
   using: composite
   steps:
+    # A secret nobody set arrives empty, and the app would then call the
+    # school's own LLM, out of a fork's reach. Fail before changing anything.
+    - name: Check that the LLM's URL is set
+      shell: bash
+      env:
+        PROVIDER_BASE_URL: ${{ inputs.provider-base-url }}
+      run: |
+        if [ -z "$PROVIDER_BASE_URL" ]; then
+          echo "provider-base-url is empty: is the secret DEFAULT_PROVIDER_BASE_URL set in this GitHub Environment?" >&2
+          exit 1
+        fi
+
     # Asked of Azure, never built from the app's name: App Service may add a
     # random suffix and the region to it (<app>-<suffix>.<region>-01.azurewebsites.net).
     - name: Find the app's URL

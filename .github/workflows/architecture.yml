@@ -173,6 +173,8 @@ jobs:
           secret-key: ${{ secrets.SECRET_KEY }}
           dev-login-key: ${{ secrets.DEV_LOGIN_KEY }}
           mistral-api-key: ${{ secrets.MISTRAL_API_KEY }}
-          provider-base-url: https://api.mistral.ai/v1
+          # Production alone calls its LLM through the URL the Instructor gave.
+          # It holds a token, so it is a secret. Staging calls Mistral directly.
+          provider-base-url: ${{ secrets.DEFAULT_PROVIDER_BASE_URL }}
           posthog-project-token: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
           posthog-environment: production

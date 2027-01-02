@@ -731,6 +731,7 @@ production, on one B1 plan in Belgium Central, always on. Both sign in through t
   passed, logs each run it skips, and deploys that run's image to production. It builds nothing.
   If staging's last deploy failed, the image of the last one that passed is promoted; if none
   passed, the promotion fails and production is left as it was.
+- **Production's address** is in `production.json`, at the root of the repository.
 - **Both processes.** The old launcher, `launch.sh`, started `oceens` (the web server) and
   `oceens-summaries` (the summaries daemon). The image starts `oceens` alone, which starts the
   daemon itself because the deploy sets `RUN_SUMMARIES_DAEMON=1`.
@@ -738,7 +739,8 @@ production, on one B1 plan in Belgium Central, always on. Both sign in through t
 The GitHub Environments `staging` and `production` each hold their own settings, never a committed file: the variables
 `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP` and
 `AZURE_WEBAPP_NAME`, and the secrets `SECRET_KEY`, `DEV_LOGIN_KEY`, `MISTRAL_API_KEY` and
-`POSTHOG_PROJECT_TOKEN`. Every
+`POSTHOG_PROJECT_TOKEN`. `production` also holds `DEFAULT_PROVIDER_BASE_URL`, the URL its LLM is
+called through: it contains a token, so it is a secret. Staging calls Mistral directly. Every
 deploy writes them to the app (`.github/actions/deploy-to-app-service`), with `--output none` so
 that no value reaches the log, along with `AUTH_MODE=dev`, `RUN_SUMMARIES_DAEMON=1`, the
 `DEFAULT_PROVIDER_*` settings that point the LLM at Mistral, and `FORWARDED_ALLOW_IPS=*`, which lets
@@ -758,6 +760,8 @@ logs to PostHog, tagged with the environment. `oceens.production_signals` holds 
 - **The daemon** reports as `oceens-summaries`, with the `survey_id` it was working on: its errors
   are counted in surveys, not in users.
 - **Logs** carry `service.name`, `oceens` or `oceens-summaries`. uvicorn's access log is not sent.
+- **The token in production's LLM URL** (`…/oceens/<token>/v1`) is replaced by `***` in every error
+  and log before it is sent, because connection errors quote the URL.
 
 ### Known limits
 
